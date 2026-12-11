@@ -1,6 +1,6 @@
-# 👁️ DR AI Analyzer
+# DR AI Analyzer (v2.0)
 
-Advanced AI-powered Diabetic Retinopathy detection and grading with a clean, responsive Streamlit interface. Upload a retinal fundus image to get an instant 0–4 grade prediction with calibrated confidence and clear clinical cues.[^1]
+Advanced AI-powered Diabetic Retinopathy detection and grading with a clinical Streamlit workbench. Upload a retinal fundus image or run the built-in interactive demo to get an instant 0 to 4 ETDRS grade prediction with calibrated confidence, per-backbone agreement, and clear clinical guidance.
 
 ## Why this matters
 
@@ -8,11 +8,12 @@ Diabetic retinopathy is a leading cause of preventable blindness. Early detectio
 
 ## Features
 
-- Fast image upload and one-click inference via Streamlit UI.
-- 0–4 grade prediction: No DR, Mild, Moderate, Severe, Proliferative.
-- Clear numerical indicator and color-coded confidence bars.
-- Ensemble of CNNs and ViT combined with calibrated logistic fusion for robust results.
-- Works on CPU or GPU; identical predictions to the batch CLI.
+- Fast image upload and built-in interactive demo presets (synthetic retinal phantoms) routed through the live ensemble.
+- 0 to 4 ETDRS grade prediction: No DR, Mild NPDR, Moderate NPDR, Severe NPDR, Proliferative DR.
+- Calibrated probability distribution chart (ECharts), per-backbone agreement table, and optional raw logit breakdown.
+- Native skeleton loaders during model initialization and inference.
+- Built-in Terms of Service and Privacy Policy dialogs confirming local in-memory processing.
+- Ensemble of CNNs and ViT combined with calibrated logistic fusion, supporting CPU or CUDA GPU (tested on PyTorch 2.7.1+cu128).
 
 
 ## Demo
@@ -22,7 +23,8 @@ Diabetic retinopathy is a leading cause of preventable blindness. Early detectio
 
 ## Project structure
 
-- app.py — Streamlit app with responsive UI and inference logic.
+- app.py — Streamlit clinical workbench UI, interactive demo phantoms, and inference logic.
+- .streamlit/config.toml — Dual light/dark clinical theme tokens, typography, and sharp-radius styling.
 - dr_src/ — Core library
     - configs.py — global CFG, relative paths, and runtime flags.
     - transforms.py — validation transforms and preprocessing.

@@ -1,0 +1,47 @@
+[theme]
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+headingFont = "'IBM Plex Serif':https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@500;600;700&display=swap"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+baseFontSize = 15
+baseFontWeight = 400
+codeFontSize = "0.85rem"
+codeFontWeight = 400
+headingFontSizes = ["30px", "22px", "18px", "15px", "14px", "13px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+baseRadius = "2px"
+buttonRadius = "2px"
+showWidgetBorder = true
+showSidebarBorder = true
+linkUnderline = true
+paddingTop = "1.5rem"
+paddingBottom = "2.5rem"
+
+[theme.light]
+primaryColor = "#0F5C6E"
+backgroundColor = "#F4F3EE"
+secondaryBackgroundColor = "#EAE8E1"
+textColor = "#1B242E"
+linkColor = "#0F5C6E"
+borderColor = "#CFCBC0"
+codeBackgroundColor = "#E5E2DA"
+codeTextColor = "#1B242E"
+dataframeBorderColor = "#CFCBC0"
+dataframeHeaderBackgroundColor = "#E2DFD6"
+dataframeHeaderTextColor = "#1B242E"
+chartCategoricalColors = ["#0F5C6E", "#2C7382", "#508995", "#76A0A8", "#9FB6BA"]
+
+[theme.dark]
+primaryColor = "#247B8F"
+backgroundColor = "#141B23"
+secondaryBackgroundColor = "#1D2631"
+textColor = "#E3E6EA"
+linkColor = "#5EB0C2"
+borderColor = "#2E3B4A"
+codeBackgroundColor = "#1D2631"
+codeTextColor = "#E3E6EA"
+dataframeBorderColor = "#2E3B4A"
+dataframeHeaderBackgroundColor = "#232E3B"
+dataframeHeaderTextColor = "#E3E6EA"
+chartCategoricalColors = ["#247B8F", "#3D8FA1", "#5EA3B2", "#7DB4C0", "#9CBEC5"]

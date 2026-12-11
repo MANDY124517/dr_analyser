@@ -1,794 +1,581 @@
-import streamlit as st
-import numpy as np
-import torch
-from pathlib import Path
-from PIL import Image
-import pandas as pd
-import time
-from dr_src.configs import CFG
-from dr_src.transforms import get_val_aug
-from dr_src.models.rsg_net import RSGRes34DR
-from dr_src.models.effnet_b3 import EffNetB3DR
-from dr_src.models.vit_small import ViTSmallDR
+from __future__ import annotations
 
-# Configure page
+import time
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import torch
+
+import cv2
+import numpy as np
+import pandas as pd
+from PIL import Image
+import streamlit as st
+
+from dr_src.configs import CFG
+from dr_src.models.effnet_b3 import EffNetB3DR
+from dr_src.models.rsg_net import RSGRes34DR
+from dr_src.models.vit_small import ViTSmallDR
+from dr_src.transforms import get_val_aug
+
 st.set_page_config(
-    page_title="DR AI Analyzer",
-    page_icon="👁️",
+    page_title="DR AI Analyzer: Retinal Grading Workbench",
+    page_icon=":material/ophthalmology:",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="collapsed",
 )
 
-# Dark theme styling - KEEPING THE ORIGINAL COOL STYLE
-def load_css():
-    st.markdown("""
-    <style>
-    /* Import Google Fonts */
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
-    /* Global dark theme styles */
-    .stApp { 
-        background: linear-gradient(135deg, #0f0f23 0%, #1a1a2e 100%);
-        color: #e2e8f0;
-    }
-
-    .main .block-container {
-        background-color: transparent;
-        padding: 1rem 2rem;
-    }
-
-    /* Hide default elements */
-    #MainMenu {visibility: hidden;}
-    .stDeployButton {display:none;}
-    footer {visibility: hidden;}
-    .stActionButton {display: none;}
-    header[data-testid="stHeader"] {display: none;}
-
-    /* Override Streamlit default text colors */
-    .stMarkdown, .stText, p, div, span, li, h1, h2, h3, h4, h5, h6 {
-        color: #e2e8f0 !important;
-        font-family: 'Inter', sans-serif !important;
-    }
-
-    /* Hero section */
-    .hero-section {
-        background: linear-gradient(135deg, #1e3a8a 0%, #3730a3 50%, #7c3aed 100%);
-        color: white !important;
-        padding: 3rem 2rem;
-        border-radius: 16px;
-        margin: 0 0 2rem 0;
-        text-align: center;
-        box-shadow: 0 8px 32px rgba(30, 58, 138, 0.3);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .hero-title {
-        font-size: 3rem;
-        font-weight: 700;
-        margin-bottom: 0.5rem;
-        color: white !important;
-        text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-    }
-
-    .hero-subtitle {
-        font-size: 1.2rem;
-        opacity: 0.95;
-        font-weight: 400;
-        color: #cbd5e1 !important;
-    }
-
-    /* Section headers */
-    .section-header {
-        background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-        border-left: 4px solid #06b6d4;
-        padding: 1.2rem 1.5rem;
-        margin: 1.5rem 0 1rem 0;
-        border-radius: 0 12px 12px 0;
-        font-size: 1.4rem;
-        font-weight: 600;
-        color: #f1f5f9 !important;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    }
-
-    /* ORIGINAL UPLOAD SECTION STYLE - KEEPING IT COOL */
-    .upload-section {
-        background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-        padding: 2.5rem;
-        border-radius: 16px;
-        border: 2px dashed #475569;
-        text-align: center;
-        margin: 1rem 0;
-        transition: all 0.3s ease;
-    }
-
-    .upload-section:hover {
-        border-color: #06b6d4;
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-        box-shadow: 0 8px 25px rgba(6, 182, 212, 0.2);
-    }
-
-    .upload-text {
-        color: #94a3b8 !important;
-        font-size: 1.1rem;
-        font-weight: 500;
-    }
-
-    /* CUSTOM FILE UPLOADER STYLING TO MAKE IT MATCH */
-    .stFileUploader {
-        margin-top: 0;
-    }
-
-    .stFileUploader > div {
-        background: linear-gradient(135deg, #1e293b 0%, #334155 100%) !important;
-        border: 2px dashed #475569 !important;
-        border-radius: 16px !important;
-        padding: 2.5rem !important;
-        text-align: center !important;
-        transition: all 0.3s ease !important;
-        min-height: 120px !important;
-    }
-
-    .stFileUploader > div:hover {
-        border-color: #06b6d4 !important;
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important;
-        box-shadow: 0 8px 25px rgba(6, 182, 212, 0.2) !important;
-        transform: translateY(-2px) !important;
-    }
-
-    .stFileUploader label {
-        color: #94a3b8 !important;
-        font-size: 1.1rem !important;
-        font-weight: 500 !important;
-        font-family: 'Inter', sans-serif !important;
-    }
-
-    .stFileUploader button {
-        background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%) !important;
-        color: white !important;
-        border: none !important;
-        border-radius: 10px !important;
-        padding: 0.7rem 1.8rem !important;
-        font-weight: 600 !important;
-        font-size: 1rem !important;
-        transition: all 0.3s ease !important;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3) !important;
-        margin-top: 1rem !important;
-    }
-
-    .stFileUploader button:hover {
-        background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%) !important;
-        transform: translateY(-2px) !important;
-        box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4) !important;
-    }
-
-    .stFileUploader svg {
-        display: none !important;
-    }
-
-    /* Add a custom icon before the text */
-    .stFileUploader label:before {
-        content: "📁";
-        font-size: 3rem;
-        display: block;
-        margin-bottom: 1rem;
-        opacity: 0.7;
-    }
-
-    /* Prediction card */
-    .prediction-card {
-        background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
-        padding: 2.5rem;
-        border-radius: 16px;
-        border: 1px solid #475569;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-        margin: 1.5rem 0;
-        text-align: center;
-    }
-
-    /* Grade indicators */
-    .grade-indicator {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 90px;
-        height: 90px;
-        border-radius: 50%;
-        font-size: 2.8rem;
-        font-weight: 900;
-        color: white !important;
-        margin: 0 auto 1.5rem;
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
-        text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
-        border: 3px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .grade-0 { 
-        background: linear-gradient(135deg, #059669 0%, #10b981 100%); 
-        box-shadow: 0 8px 20px rgba(5, 150, 105, 0.4);
-    }
-    .grade-1 { 
-        background: linear-gradient(135deg, #0891b2 0%, #06b6d4 100%); 
-        box-shadow: 0 8px 20px rgba(8, 145, 178, 0.4);
-    }
-    .grade-2 { 
-        background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%); 
-        box-shadow: 0 8px 20px rgba(217, 119, 6, 0.4);
-    }
-    .grade-3 { 
-        background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%); 
-        box-shadow: 0 8px 20px rgba(220, 38, 38, 0.4);
-    }
-    .grade-4 { 
-        background: linear-gradient(135deg, #991b1b 0%, #dc2626 100%); 
-        box-shadow: 0 8px 20px rgba(153, 27, 27, 0.5);
-    }
-
-    /* Prediction text */
-    .prediction-title {
-        font-size: 2.2rem;
-        font-weight: 700;
-        margin-bottom: 0.5rem;
-        color: #f1f5f9 !important;
-    }
-
-    .prediction-subtitle {
-        font-size: 1.4rem;
-        color: #94a3b8 !important;
-        margin-bottom: 1rem;
-        font-weight: 500;
-    }
-
-    .prediction-description {
-        font-size: 1.1rem;
-        color: #cbd5e1 !important;
-        margin-bottom: 1.5rem;
-        line-height: 1.7;
-    }
-
-    /* Alert boxes */
-    .alert-success {
-        background: linear-gradient(135deg, #064e3b 0%, #065f46 100%);
-        border: 1px solid #059669;
-        border-left: 4px solid #10b981;
-        color: #6ee7b7 !important;
-        padding: 1.2rem 1.5rem;
-        border-radius: 12px;
-        margin: 1rem 0;
-        font-weight: 500;
-        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2);
-    }
-
-    .alert-warning {
-        background: linear-gradient(135deg, #78350f 0%, #92400e 100%);
-        border: 1px solid #d97706;
-        border-left: 4px solid #f59e0b;
-        color: #fcd34d !important;
-        padding: 1.2rem 1.5rem;
-        border-radius: 12px;
-        margin: 1rem 0;
-        font-weight: 500;
-        box-shadow: 0 4px 12px rgba(245, 158, 11, 0.2);
-    }
-
-    .alert-danger {
-        background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%);
-        border: 1px solid #dc2626;
-        border-left: 4px solid #ef4444;
-        color: #fca5a5 !important;
-        padding: 1.2rem 1.5rem;
-        border-radius: 12px;
-        margin: 1rem 0;
-        font-weight: 500;
-        box-shadow: 0 4px 12px rgba(239, 68, 68, 0.2);
-    }
-
-    .alert-info {
-        background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
-        border: 1px solid #2563eb;
-        border-left: 4px solid #3b82f6;
-        color: #93c5fd !important;
-        padding: 1.2rem 1.5rem;
-        border-radius: 12px;
-        margin: 1rem 0;
-        font-weight: 500;
-        box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
-    }
-
-    /* Buttons */
-    .stButton > button {
-        background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%) !important;
-        color: white !important;
-        border: none !important;
-        border-radius: 10px !important;
-        padding: 0.7rem 1.8rem !important;
-        font-weight: 600 !important;
-        font-size: 1rem !important;
-        transition: all 0.3s ease !important;
-        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3) !important;
-    }
-
-    .stButton > button:hover {
-        background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%) !important;
-        transform: translateY(-2px) !important;
-        box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4) !important;
-    }
-
-    /* Loading animation */
-    .loading-container {
-        text-align: center;
-        padding: 2.5rem;
-        color: #94a3b8 !important;
-    }
-
-    .spinner {
-        border: 4px solid #374151;
-        border-top: 4px solid #06b6d4;
-        border-radius: 50%;
-        width: 50px;
-        height: 50px;
-        animation: spin 1s linear infinite;
-        margin: 0 auto 1.5rem auto;
-        box-shadow: 0 4px 12px rgba(6, 182, 212, 0.3);
-    }
-
-    @keyframes spin {
-        0% { transform: rotate(0deg); }
-        100% { transform: rotate(360deg); }
-    }
-
-    /* Streamlit component overrides */
-    .stCheckbox > label {
-        color: #e2e8f0 !important;
-    }
-
-    .stCheckbox > label > div {
-        color: #e2e8f0 !important;
-    }
-
-    .stExpander {
-        background-color: #1e293b !important;
-        border: 1px solid #475569 !important;
-        border-radius: 8px !important;
-    }
-
-    .stExpander > div {
-        background-color: transparent !important;
-    }
-
-    .stExpander label {
-        color: #e2e8f0 !important;
-    }
-
-    .stExpander div[data-testid="stExpanderDetails"] {
-        background-color: #1e293b !important;
-    }
-
-    .stExpander div[data-testid="stExpanderDetails"] * {
-        color: #cbd5e1 !important;
-    }
-
-    /* DataFrame styling */
-    .stDataFrame {
-        background-color: #1e293b !important;
-    }
-
-    .stDataFrame table {
-        background-color: #1e293b !important;
-        color: #e2e8f0 !important;
-    }
-
-    .stDataFrame th {
-        background-color: #334155 !important;
-        color: #f1f5f9 !important;
-    }
-
-    .stDataFrame td {
-        background-color: #1e293b !important;
-        color: #cbd5e1 !important;
-    }
-
-    /* Responsive design */
-    @media (max-width: 768px) {
-        .hero-title { font-size: 2.2rem; }
-        .grade-indicator { width: 75px; height: 75px; font-size: 2.2rem; }
-        .prediction-card { padding: 1.8rem; }
-        .hero-section { padding: 2rem 1.5rem; }
-    }
-    </style>
-    """, unsafe_allow_html=True)
-
-# Enhanced DR grade information
-GRADE_INFO = {
+GRADE_INFO: dict[int, dict[str, str]] = {
     0: {
-        "name": "No DR", 
-        "severity": "Normal", 
-        "description": "No signs of diabetic retinopathy detected. Retinal structures appear healthy.", 
-        "color": "#10b981", 
-        "action": "Continue routine screening every 1-2 years"
+        "name": "No DR",
+        "severity": "Normal",
+        "description": "No signs of diabetic retinopathy detected. Retinal structures appear unremarkable.",
+        "action": "Continue routine retinal screening every 1 to 2 years.",
+        "alert_level": "success",
     },
     1: {
-        "name": "Mild NPDR", 
-        "severity": "Mild", 
-        "description": "Microaneurysms present with early stage retinal changes detected.", 
-        "color": "#06b6d4", 
-        "action": "Annual follow-up and diabetes management optimization recommended"
+        "name": "Mild NPDR",
+        "severity": "Mild",
+        "description": "Early microaneurysm pattern consistent with mild nonproliferative retinal changes.",
+        "action": "Schedule annual dilated eye examination and optimize glycemic control.",
+        "alert_level": "info",
     },
     2: {
-        "name": "Moderate NPDR", 
-        "severity": "Moderate", 
-        "description": "More extensive retinal changes with hemorrhages and microaneurysms.", 
-        "color": "#f59e0b", 
-        "action": "Refer to eye specialist within 3-6 months"
+        "name": "Moderate NPDR",
+        "severity": "Moderate",
+        "description": "Moderate retinal vascular abnormalities including hemorrhages or microaneurysms.",
+        "action": "Refer to an ophthalmology specialist within 3 to 6 months.",
+        "alert_level": "warning",
     },
     3: {
-        "name": "Severe NPDR", 
-        "severity": "Severe", 
-        "description": "Extensive retinal damage with high risk of progression to PDR.", 
-        "color": "#ef4444", 
-        "action": "Urgent ophthalmology referral within 1-2 months"
+        "name": "Severe NPDR",
+        "severity": "Severe",
+        "description": "Extensive nonproliferative retinal lesions with elevated risk of neovascular progression.",
+        "action": "Urgent ophthalmology referral within 1 to 2 months.",
+        "alert_level": "error",
     },
     4: {
-        "name": "Proliferative DR", 
-        "severity": "Advanced", 
-        "description": "New blood vessel growth detected. Vision-threatening complications present.", 
-        "color": "#dc2626", 
-        "action": "Emergency treatment required - immediate referral"
-    }
+        "name": "Proliferative DR",
+        "severity": "Critical",
+        "description": "Findings consistent with proliferative diabetic retinopathy and vision-threatening changes.",
+        "action": "Immediate ophthalmology evaluation for specialist management.",
+        "alert_level": "error",
+    },
 }
 
-@st.cache_resource
-def load_models():
-    """Load and cache AI models"""
+MODEL_LABELS: dict[str, str] = {
+    "rsg": "RSG-ResNet34",
+    "eff": "EfficientNet-B3",
+    "vit": "ViT-Small",
+}
+
+
+@st.cache_resource(show_spinner=False)
+def load_models() -> tuple[dict[str, torch.nn.Module], dict[str, Any], Any]:
+    """Load and cache the three ensemble backbones and calibrated fusion parameters."""
+    import torch
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    ckpt_map: dict[str, tuple[type[torch.nn.Module], str]] = {
+        "rsg": (RSGRes34DR, "ckpt/rsg_res34/best.pt"),
+        "eff": (EffNetB3DR, "ckpt/effnet_b3/best.pt"),
+        "vit": (ViTSmallDR, "ckpt/vit_small/best.pt"),
+    }
 
-    def load_model(model_cls, ckpt_path):
-        try:
-            checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-            model = model_cls(CFG.NUM_CLASSES)
-            model.load_state_dict(checkpoint["state_dict"])
-            return model.to(device).eval()
-        except Exception as e:
-            st.error(f"Failed to load model from {ckpt_path}: {str(e)}")
-            st.stop()
+    loaded: dict[str, torch.nn.Module] = {}
+    for key, (model_cls, ckpt_path) in ckpt_map.items():
+        checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        model = model_cls(CFG.NUM_CLASSES)
+        model.load_state_dict(checkpoint["state_dict"])
+        loaded[key] = model.to(device).eval()
 
-    # Create the loading container and properly clear it
-    loading_placeholder = st.empty()
+    fusion_data = np.load("ckpt/fusion_meta_lr_calib2.npz")
+    fusion_weights: dict[str, Any] = {
+        "coef": fusion_data["coef_"],
+        "intercept": fusion_data["intercept_"],
+        "temps": fusion_data["temps"] if "temps" in fusion_data else np.array([1.0, 1.0, 1.0]),
+    }
+    return loaded, fusion_weights, device
 
-    # Show loading status
-    loading_placeholder.markdown("""
-    <div class="loading-container">
-        <div class="spinner"></div>
-        <p style="font-size: 1.1rem; font-weight: 500;">Initializing AI models...</p>
-    </div>
-    """, unsafe_allow_html=True)
 
-    try:
-        models = {}
-        models['rsg'] = load_model(RSGRes34DR, "ckpt/rsg_res34/best.pt")
-        models['eff'] = load_model(EffNetB3DR, "ckpt/effnet_b3/best.pt")
-        models['vit'] = load_model(ViTSmallDR, "ckpt/vit_small/best.pt")
+@st.cache_data(show_spinner=False)
+def generate_demo_fundus(preset: str) -> Image.Image:
+    """Generate deterministic synthetic retinal fundus phantoms for live pipeline testing."""
+    size = 384
+    yy, xx = np.ogrid[:size, :size]
+    center = size // 2
+    radius = int(size * 0.46)
+    mask = ((xx - center) ** 2 + (yy - center) ** 2) <= radius**2
 
-        # Load fusion weights
-        fusion_path = "ckpt/fusion_meta_lr_calib2.npz"
-        fusion_data = np.load(fusion_path)
-        fusion_weights = {
-            'coef': fusion_data["coef_"],
-            'intercept': fusion_data["intercept_"],
-            'temps': fusion_data.get("temps", np.array([1.0, 1.0, 1.0]))
-        }
+    canvas = np.zeros((size, size, 3), dtype=np.uint8)
+    rng = np.random.default_rng(42 if preset == "Healthy macula phantom" else 108)
 
-        time.sleep(1.2)  # Brief pause to show completion
+    # Base retinal tissue tone (opaque flat fill with subtle radial illumination falloff)
+    dist = np.sqrt((xx - center) ** 2 + (yy - center) ** 2) / float(radius)
+    illum = np.clip(1.0 - 0.35 * (dist**2), 0.45, 1.0)
+    canvas[:, :, 0] = (182 * illum).astype(np.uint8)
+    canvas[:, :, 1] = (86 * illum).astype(np.uint8)
+    canvas[:, :, 2] = (46 * illum).astype(np.uint8)
+    canvas[~mask] = 10
 
-        # Clear the loading placeholder after successful loading
-        loading_placeholder.empty()
+    # Optic disc (nasal bright region)
+    disc_center = (int(size * 0.28), int(size * 0.48))
+    cv2.circle(canvas, disc_center, 26, (232, 184, 118), -1, lineType=cv2.LINE_AA)
+    cv2.circle(canvas, (disc_center[0] + 3, disc_center[1]), 11, (244, 210, 152), -1, lineType=cv2.LINE_AA)
 
-        return models, fusion_weights, device
+    # Macula / fovea (temporal darker region)
+    macula_center = (int(size * 0.58), int(size * 0.50))
+    cv2.circle(canvas, macula_center, 24, (132, 54, 28), -1, lineType=cv2.LINE_AA)
+    cv2.circle(canvas, macula_center, 7, (104, 38, 18), -1, lineType=cv2.LINE_AA)
 
-    except Exception as e:
-        loading_placeholder.empty()  # Clear loading on error too
-        st.error(f"Failed to load models: {str(e)}")
-        st.stop()
+    # Vascular arcades originating at the optic disc
+    vessel_color = (118, 34, 20)
+    branches = [
+        [(108, 184), (150, 130), (210, 108), (274, 118), (318, 146)],
+        [(108, 184), (154, 238), (214, 262), (278, 252), (320, 224)],
+        [(108, 184), (82, 136), (68, 92)],
+        [(108, 184), (80, 232), (66, 276)],
+        [(182, 118), (206, 148), (232, 162)],
+        [(186, 252), (212, 224), (238, 212)],
+    ]
+    for pts in branches:
+        for idx in range(len(pts) - 1):
+            thickness = max(1, 4 - idx)
+            cv2.line(canvas, pts[idx], pts[idx + 1], vessel_color, thickness, lineType=cv2.LINE_AA)
 
-@torch.no_grad()
-def predict_image(pil_image, models, fusion_weights, device, use_tta=True):
-    """Predict DR grade for uploaded image"""
+    if preset == "Lesion pattern phantom":
+        # Synthetic microaneurysms and small dot hemorrhages
+        for _ in range(28):
+            ang = rng.uniform(0, 2 * np.pi)
+            rad = rng.uniform(25, radius * 0.78)
+            px = int(center + rad * np.cos(ang))
+            py = int(center + rad * np.sin(ang))
+            cv2.circle(canvas, (px, py), int(rng.integers(2, 5)), (92, 16, 12), -1, lineType=cv2.LINE_AA)
+        # Synthetic hard exudate clusters
+        for _ in range(14):
+            ang = rng.uniform(-0.8, 0.8)
+            rad = rng.uniform(28, 95)
+            px = int(macula_center[0] + rad * np.cos(ang) * 0.8)
+            py = int(macula_center[1] + rad * np.sin(ang) * 0.8)
+            cv2.circle(canvas, (px, py), int(rng.integers(2, 4)), (236, 206, 110), -1, lineType=cv2.LINE_AA)
 
-    try:
-        # Preprocess image
-        img_array = np.array(pil_image.convert("RGB"))
-        augmentation = get_val_aug(CFG.IMG_SIZE)
-        preprocessed = augmentation(image=img_array)["image"]
+    canvas[~mask] = 12
+    return Image.fromarray(canvas, mode="RGB")
 
-        if not torch.is_tensor(preprocessed):
-            preprocessed = torch.from_numpy(
-                np.transpose(preprocessed.astype(np.float32) / 255.0, (2, 0, 1))
-            )
 
-        input_tensor = preprocessed.unsqueeze(0)
+def predict_image(
+    pil_image: Image.Image,
+    models: dict[str, Any],
+    fusion_weights: dict[str, Any],
+    device: Any,
+    use_tta: bool = True,
+) -> tuple[int, dict[int, float], list[dict[str, Any]], float]:
+    """Run calibrated 3-backbone inference and logistic fusion on a PIL image."""
+    import torch
 
-        # Get predictions from each model
-        logits_list = []
-        model_names = ['rsg', 'eff', 'vit']
-        temps = fusion_weights['temps']
+    started = time.perf_counter()
+    img_array = np.array(pil_image.convert("RGB"))
+    augmentation = get_val_aug(CFG.IMG_SIZE)
+    preprocessed = augmentation(image=img_array)["image"]
 
-        for i, model_name in enumerate(model_names):
-            model = models[model_name]
-            temp = float(temps[i])
-
-            if use_tta:
-                with torch.amp.autocast('cuda', enabled=torch.cuda.is_available()):
-                    logits1 = model(input_tensor.to(device)).float().cpu()
-                    logits2 = model(torch.flip(input_tensor, dims=[3]).to(device)).float().cpu()
-                logits = (logits1 + logits2) / 2.0
-            else:
-                with torch.amp.autocast('cuda', enabled=torch.cuda.is_available()):
-                    logits = model(input_tensor.to(device)).float().cpu()
-
-            logits_list.append(logits.numpy() / temp)
-
-        # Fusion
-        combined_features = np.concatenate(logits_list, axis=1)
-        final_logits = combined_features @ fusion_weights['coef'].T + fusion_weights['intercept']
-
-        # Convert to probabilities
-        exp_logits = np.exp(final_logits - np.max(final_logits))
-        probabilities = exp_logits / np.sum(exp_logits)
-
-        predicted_grade = int(np.argmax(probabilities))
-        confidence_scores = {i: float(probabilities[0][i]) for i in range(5)}
-
-        return predicted_grade, confidence_scores
-
-    except Exception as e:
-        st.error(f"Prediction failed: {str(e)}")
-        st.stop()
-
-# Display confidence scores using native Streamlit components
-def display_confidence_scores(confidence_scores, predicted_grade):
-    """Display confidence scores using Streamlit components"""
-
-    st.markdown("### 📊 Confidence Score Breakdown")
-
-    for grade in range(5):
-        info = GRADE_INFO[grade]
-        confidence = confidence_scores[grade]
-        is_predicted = (grade == predicted_grade)
-
-        # Create columns for layout
-        col1, col2 = st.columns([3, 1])
-
-        with col1:
-            grade_text = f"**Grade {grade}:** {info['name']} ({info['severity']})"
-            if is_predicted:
-                st.markdown(f"🎯 {grade_text}")
-            else:
-                st.markdown(grade_text)
-
-        with col2:
-            confidence_text = f"**{confidence:.1%}**"
-            if is_predicted:
-                st.markdown(f"🎯 {confidence_text}")
-            else:
-                st.markdown(confidence_text)
-
-        # Progress bar
-        st.progress(confidence, text=f"{info['name']}: {confidence:.1%}")
-        st.markdown("---")
-
-def main():
-    # Load CSS
-    load_css()
-
-    # Hero section
-    st.markdown("""
-    <div class="hero-section">
-        <div class="hero-title">👁️ DR AI Analyzer</div>
-        <div class="hero-subtitle">
-            Advanced AI-Powered Diabetic Retinopathy Detection & Classification System
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-    # Load models
-    try:
-        models, fusion_weights, device = load_models()
-    except Exception as e:
-        st.markdown(f'<div class="alert-danger">❌ Failed to load AI models: {str(e)}</div>', 
-                   unsafe_allow_html=True)
-        st.stop()
-
-    # Main interface
-    col1, col2 = st.columns([1, 1], gap="large")
-
-    with col1:
-        # Upload section
-        st.markdown('<div class="section-header">📤 Upload Fundus Image</div>', unsafe_allow_html=True)
-
-        # IMPROVED: File uploader with custom styling that matches the original cool design
-        uploaded_file = st.file_uploader(
-            "Select a high-quality retinal fundus photograph",
-            type=["png", "jpg", "jpeg"],
-            help="Supported formats: PNG, JPG, JPEG (recommended size: 512x512 or higher)"
+    if not torch.is_tensor(preprocessed):
+        preprocessed = torch.from_numpy(
+            np.transpose(preprocessed.astype(np.float32) / 255.0, (2, 0, 1))
         )
 
-        # Settings
-        st.markdown('<div class="section-header">⚙️ Analysis Settings</div>', unsafe_allow_html=True)
+    input_tensor = preprocessed.unsqueeze(0)
+    temps = fusion_weights["temps"]
+    logits_list: list[np.ndarray] = []
+    model_rows: list[dict[str, Any]] = []
 
-        col_tta, col_raw = st.columns(2)
-        with col_tta:
-            use_tta = st.checkbox("Enable TTA", value=True, help="Test-Time Augmentation improves accuracy by ~2-3%")
-        with col_raw:
-            show_raw_probs = st.checkbox("Show probabilities", value=False, help="Display raw probability values")
+    with torch.no_grad():
+        for idx, model_key in enumerate(["rsg", "eff", "vit"]):
+            model = models[model_key]
+            temp = float(temps[idx])
+            amp_enabled = torch.cuda.is_available()
 
-        # Display uploaded image
-        if uploaded_file:
-            try:
-                image = Image.open(uploaded_file)
-                st.image(image, caption="Uploaded Fundus Image", use_column_width=True)
+            with torch.amp.autocast("cuda", enabled=amp_enabled):
+                logits = model(input_tensor.to(device)).float().cpu()
+                if use_tta:
+                    logits_flip = model(torch.flip(input_tensor, dims=[3]).to(device)).float().cpu()
+                    logits = (logits + logits_flip) / 2.0
 
-                with st.expander("📋 Image Analysis Details"):
-                    col_name, col_size = st.columns(2)
-                    with col_name:
-                        st.write(f"**Filename:** {uploaded_file.name}")
-                        st.write(f"**Format:** {image.format}")
-                        st.write(f"**Mode:** {image.mode}")
-                    with col_size:
-                        st.write(f"**Dimensions:** {image.size[0]} × {image.size[1]} px")
-                        st.write(f"**File Size:** {uploaded_file.size / 1024:.1f} KB")
-                        aspect_ratio = image.size[0] / image.size[1]
-                        st.write(f"**Aspect Ratio:** {aspect_ratio:.2f}")
-            except Exception as e:
-                st.error(f"Error loading image: {str(e)}")
+            scaled_logits = logits.numpy() / temp
+            logits_list.append(scaled_logits)
 
-    with col2:
-        # Results section
-        st.markdown('<div class="section-header">🔍 AI Analysis Results</div>', unsafe_allow_html=True)
+            shifted = scaled_logits - np.max(scaled_logits)
+            probs = np.exp(shifted) / np.sum(np.exp(shifted))
+            pred_cls = int(np.argmax(probs))
+            model_rows.append(
+                {
+                    "Model": MODEL_LABELS[model_key],
+                    "Predicted grade": f"Grade {pred_cls} ({GRADE_INFO[pred_cls]['name']})",
+                    "Top probability": round(float(probs[0][pred_cls]) * 100.0, 2),
+                    "Temperature": round(temp, 3),
+                }
+            )
 
-        if uploaded_file:
-            # Show processing status
-            processing_placeholder = st.empty()
+    combined_features = np.concatenate(logits_list, axis=1)
+    final_logits = combined_features @ fusion_weights["coef"].T + fusion_weights["intercept"]
+    exp_logits = np.exp(final_logits - np.max(final_logits))
+    probabilities = exp_logits / np.sum(exp_logits)
 
-            processing_placeholder.markdown("""
-            <div class="loading-container">
-                <div class="spinner"></div>
-                <p style="font-size: 1.1rem; font-weight: 500;">🤖 AI is analyzing retinal patterns...</p>
-                <p style="font-size: 0.9rem; color: #64748b; margin-top: 0.5rem;">Processing with ensemble models</p>
-            </div>
-            """, unsafe_allow_html=True)
+    predicted_grade = int(np.argmax(probabilities))
+    confidence_scores = {grade: float(probabilities[0][grade]) for grade in range(5)}
+    model_rows.append(
+        {
+            "Model": "Calibrated fusion",
+            "Predicted grade": f"Grade {predicted_grade} ({GRADE_INFO[predicted_grade]['name']})",
+            "Top probability": round(confidence_scores[predicted_grade] * 100.0, 2),
+            "Temperature": 1.0,
+        }
+    )
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    return predicted_grade, confidence_scores, model_rows, elapsed_ms
 
-            try:
-                predicted_grade, confidence_scores = predict_image(
-                    image, models, fusion_weights, device, use_tta
+
+@st.dialog("Terms of service", width="medium", icon=":material/gavel:")
+def show_terms_dialog() -> None:
+    """Display research and clinical decision-support terms of service."""
+    st.markdown(
+        """
+        **1. Research and decision-support scope**
+        DR AI Analyzer is provided strictly for research, educational evaluation, and clinical decision-support prototyping. Outputs are statistical estimates from machine-learning models and do not constitute a medical diagnosis, treatment plan, or clinical directive.
+
+        **2. Qualified clinical oversight**
+        All retinal screening results must be reviewed and confirmed by a qualified ophthalmologist or licensed healthcare professional before any clinical action is taken.
+
+        **3. Model limitations**
+        Model predictions depend on image quality, field of view, centering, and illumination. Artifacts, media opacity, or uncalibrated imaging devices can degrade classification reliability.
+
+        **4. No warranty**
+        This software and its associated weights are provided on an "as is" basis without warranty of any kind, express or implied, including fitness for a particular clinical or regulatory purpose.
+        """
+    )
+
+
+@st.dialog("Privacy policy", width="medium", icon=":material/policy:")
+def show_privacy_dialog() -> None:
+    """Display local-only image handling and privacy policy."""
+    st.markdown(
+        """
+        **1. Local in-memory processing**
+        Uploaded retinal images are decoded in memory inside your local Python environment solely for immediate inference during the active session.
+
+        **2. Zero external transmission**
+        No patient images, diagnostic predictions, or file metadata are transmitted to external servers, third-party APIs, or telemetry endpoints during inference.
+
+        **3. No persistent retention**
+        Uploaded images are not written to disk by the application and are cleared from session state when you replace the file or close the browser tab.
+
+        **4. No training reuse**
+        Submitted images are never stored for model retraining or dataset collection.
+        """
+    )
+
+
+def render_clinical_alert(predicted_grade: int, info: dict[str, str]) -> None:
+    """Render the appropriate native Streamlit clinical alert for the predicted grade."""
+    title = f"Clinical guidance: {info['name']} ({info['severity']})"
+    body = f"{info['description']} Recommended follow-up: {info['action']}"
+    level = info["alert_level"]
+
+    if level == "success":
+        st.success(body, icon=":material/check_circle:", title=title)
+    elif level == "info":
+        st.info(body, icon=":material/info:", title=title)
+    elif level == "warning":
+        st.warning(body, icon=":material/warning:", title=title)
+    else:
+        st.error(body, icon=":material/error:", title=title)
+
+
+def render_probability_chart(confidence_scores: dict[int, float]) -> None:
+    """Render calibrated probability distribution across ETDRS grades using ECharts."""
+    chart_df = pd.DataFrame(
+        [
+            {
+                "Grade": f"Grade {g}: {GRADE_INFO[g]['name']}",
+                "Probability": confidence_scores[g],
+            }
+            for g in range(4, -1, -1)
+        ]
+    )
+    st.echarts_chart(
+        {
+            "tooltip": {"trigger": "axis", "valueFormatter": "percent"},
+            "grid": {"left": 148, "right": 36, "top": 12, "bottom": 28},
+            "dataset": {"source": chart_df},
+            "xAxis": {
+                "type": "value",
+                "min": 0,
+                "max": 1,
+                "axisLabel": {"formatter": "percent"},
+            },
+            "yAxis": {"type": "category"},
+            "series": [
+                {
+                    "type": "bar",
+                    "encode": {"x": "Probability", "y": "Grade"},
+                    "barWidth": 18,
+                    "itemStyle": {"borderRadius": 0},
+                    "label": {"show": True, "position": "right", "formatter": "percent"},
+                }
+            ],
+        },
+        height=210,
+        key="grade_probability_chart",
+        alt="Calibrated probability distribution across diabetic retinopathy grades 0 through 4",
+    )
+
+
+def render_onboarding_panel() -> None:
+    """Render the initial clinical reference view before an image is loaded."""
+    with st.container(border=True):
+        st.markdown("**Ready for retinal grading**")
+        st.write(
+            "Upload a macula-centered fundus photograph on the left, or switch the input source to "
+            "Interactive demo to test the calibrated 3-backbone ensemble immediately."
+        )
+
+        scale_df = pd.DataFrame(
+            [
+                {
+                    "Grade": f"Grade {g}",
+                    "Classification": GRADE_INFO[g]["name"],
+                    "Severity": GRADE_INFO[g]["severity"],
+                    "Typical action": GRADE_INFO[g]["action"],
+                }
+                for g in range(5)
+            ]
+        )
+        st.table(scale_df)
+
+    st.info(
+        "This workbench is intended for research and clinical decision support. Confirm every case with a qualified ophthalmologist.",
+        icon=":material/medical_services:",
+        title="Clinical oversight notice",
+    )
+
+
+def main() -> None:
+    # Header bar with title and legal policy dialogs
+    head_left, head_right = st.columns([3, 1.4], vertical_alignment="bottom")
+    with head_left:
+        st.title("DR AI Analyzer", icon=":material/ophthalmology:")
+        st.caption(
+            "ETDRS diabetic retinopathy grading (Grades 0 to 4) via RSG-ResNet34, EfficientNet-B3, "
+            "ViT-Small, and temperature-calibrated logistic fusion."
+        )
+    with head_right:
+        with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+            if st.button("Terms of service", key="tos_header", icon=":material/gavel:"):
+                show_terms_dialog()
+            if st.button("Privacy policy", key="privacy_header", icon=":material/policy:"):
+                show_privacy_dialog()
+
+    # Model initialization wrapped in a skeleton loader for cold start
+    with st.skeleton(height=76):
+        try:
+            models, fusion_weights, device = load_models()
+        except Exception as exc:
+            st.error(f"Failed to load model checkpoints: {exc}", icon=":material/error:")
+            st.stop()
+
+        device_label = f"CUDA ({device})" if str(device) == "cuda" else "CPU"
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.badge("Ensemble ready", icon=":material/memory:", color="green")
+            st.badge(f"Runtime: {device_label}", icon=":material/speed:", color="blue")
+            st.badge("Input size: 384x384 px", icon=":material/image:", color="gray")
+
+    col_input, col_results = st.columns([1, 1.2], gap="large")
+
+    active_image: Image.Image | None = None
+    image_meta: dict[str, str] = {}
+
+    with col_input:
+        st.subheader("Image acquisition", icon=":material/upload_file:")
+
+        with st.container(border=True):
+            source_mode = st.segmented_control(
+                "Input source",
+                options=["Upload fundus image", "Interactive demo"],
+                default="Upload fundus image",
+                key="input_source",
+            )
+
+            if source_mode == "Upload fundus image":
+                uploaded_file = st.file_uploader(
+                    "Select a retinal fundus photograph (PNG, JPG, JPEG)",
+                    type=["png", "jpg", "jpeg"],
+                    key="fundus_uploader",
+                    help="Recommended: macula-centered image at 384x384 pixels or higher.",
+                )
+                if uploaded_file is not None:
+                    try:
+                        active_image = Image.open(uploaded_file)
+                        image_meta = {
+                            "Source": uploaded_file.name,
+                            "Format": str(active_image.format or "Unknown"),
+                            "Color mode": str(active_image.mode),
+                            "Dimensions": f"{active_image.size[0]} x {active_image.size[1]} px",
+                            "File size": f"{uploaded_file.size / 1024:.1f} KB",
+                        }
+                    except Exception as exc:
+                        st.error(f"Could not decode uploaded image: {exc}", icon=":material/error:")
+            else:
+                demo_preset = st.segmented_control(
+                    "Select phantom preset",
+                    options=["Healthy macula phantom", "Lesion pattern phantom"],
+                    default="Healthy macula phantom",
+                    key="demo_preset",
+                )
+                if demo_preset is not None:
+                    active_image = generate_demo_fundus(demo_preset)
+                    image_meta = {
+                        "Source": f"Demo: {demo_preset}",
+                        "Format": "Synthetic RGB phantom",
+                        "Color mode": active_image.mode,
+                        "Dimensions": f"{active_image.size[0]} x {active_image.size[1]} px",
+                        "File size": "In-memory",
+                    }
+                    st.caption(
+                        "Synthetic retinal phantom routed through the live PyTorch ensemble for pipeline demonstration."
+                    )
+
+        with st.container(border=True):
+            st.markdown("**Inference settings**")
+            use_tta = st.toggle(
+                "Enable horizontal-flip test-time augmentation",
+                value=True,
+                key="use_tta",
+                help="Averages logits across original and horizontally flipped views.",
+            )
+            show_raw_probs = st.toggle(
+                "Show detailed probability and logit table",
+                value=False,
+                key="show_raw_probs",
+            )
+
+        if active_image is not None:
+            with st.container(border=True):
+                st.image(
+                    active_image,
+                    caption=image_meta.get("Source", "Selected retinal image"),
+                    width="stretch",
+                    alt="Retinal fundus photograph selected for diabetic retinopathy analysis",
+                )
+                with st.expander("Image properties", icon=":material/description:"):
+                    props_df = pd.DataFrame(
+                        [{"Property": k, "Value": v} for k, v in image_meta.items()]
+                    )
+                    st.table(props_df)
+
+    with col_results:
+        st.subheader("Diagnostic report", icon=":material/analytics:")
+
+        if active_image is not None:
+            with st.skeleton(height=280):
+                try:
+                    predicted_grade, confidence_scores, model_rows, elapsed_ms = predict_image(
+                        active_image, models, fusion_weights, device, use_tta=use_tta
+                    )
+                except Exception as exc:
+                    st.error(f"Inference failed: {exc}", icon=":material/error:")
+                    st.stop()
+
+                grade_info = GRADE_INFO[predicted_grade]
+                main_confidence = confidence_scores[predicted_grade]
+
+                with st.container(border=True):
+                    m1, m2, m3 = st.columns(3)
+                    m1.metric(
+                        "Predicted grade",
+                        f"Grade {predicted_grade}",
+                        grade_info["name"],
+                        delta_color="off",
+                        border=True,
+                    )
+                    m2.metric(
+                        "Calibrated confidence",
+                        f"{main_confidence:.1%}",
+                        grade_info["severity"],
+                        delta_color="off",
+                        border=True,
+                    )
+                    m3.metric(
+                        "Inference time",
+                        f"{elapsed_ms:.0f} ms",
+                        "TTA enabled" if use_tta else "Single pass",
+                        delta_color="off",
+                        border=True,
+                    )
+
+                    render_clinical_alert(predicted_grade, grade_info)
+
+            with st.container(border=True):
+                st.markdown("**Calibrated class probabilities**")
+                render_probability_chart(confidence_scores)
+
+            with st.container(border=True):
+                st.markdown("**Per-backbone agreement**")
+                st.dataframe(
+                    pd.DataFrame(model_rows),
+                    width="stretch",
+                    hide_index=True,
+                    alt="Comparison of individual backbone predictions and calibrated logistic fusion output",
                 )
 
-                time.sleep(1.5)  # Brief processing display
-
-                # Clear the processing placeholder
-                processing_placeholder.empty()
-
-            except Exception as e:
-                processing_placeholder.empty()  # Clear on error too
-                st.markdown(f'<div class="alert-danger">❌ Analysis failed: {str(e)}</div>', 
-                           unsafe_allow_html=True)
-                st.stop()
-
-            # Main prediction display
-            grade_info = GRADE_INFO[predicted_grade]
-            main_confidence = confidence_scores[predicted_grade]
-
-            st.markdown(f"""
-            <div class="prediction-card">
-                <div class="grade-indicator grade-{predicted_grade}">
-                    {predicted_grade}
-                </div>
-                <div class="prediction-title" style="color: {grade_info['color']};">
-                    {grade_info['name']}
-                </div>
-                <div class="prediction-subtitle">
-                    AI Confidence: {main_confidence:.1%} | Severity: {grade_info['severity']}
-                </div>
-                <div class="prediction-description">
-                    {grade_info['description']}
-                </div>
-                <div class="alert-info">
-                    <strong>🩺 Clinical Recommendation:</strong><br>
-                    {grade_info['action']}
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
-
-            # Use native Streamlit components for confidence display
-            display_confidence_scores(confidence_scores, predicted_grade)
-
-            # Enhanced clinical alerts
-            if predicted_grade >= 3:
-                urgency = "CRITICAL" if predicted_grade == 4 else "HIGH"
-                st.markdown(f"""
-                <div class="alert-danger">
-                    🚨 <strong>{urgency} PRIORITY ALERT:</strong> Severe diabetic retinopathy detected.<br>
-                    • Immediate ophthalmology consultation required<br>
-                    • Risk of vision loss if untreated<br>
-                    • Consider anti-VEGF therapy evaluation
-                </div>
-                """, unsafe_allow_html=True)
-            elif predicted_grade == 2:
-                st.markdown("""
-                <div class="alert-warning">
-                    ⚠️ <strong>MODERATE PRIORITY:</strong> Significant retinal changes detected.<br>
-                    • Ophthalmologist consultation recommended<br>
-                    • Enhanced diabetes management advised<br>
-                    • Follow-up in 3-6 months
-                </div>
-                """, unsafe_allow_html=True)
-            elif predicted_grade == 1:
-                st.markdown("""
-                <div class="alert-info">
-                    ℹ️ <strong>MONITORING REQUIRED:</strong> Early DR changes detected.<br>
-                    • Annual eye examinations recommended<br>
-                    • Optimize blood glucose control<br>
-                    • Monitor blood pressure and lipids
-                </div>
-                """, unsafe_allow_html=True)
-            else:
-                st.markdown("""
-                <div class="alert-success">
-                    ✅ <strong>NORMAL FINDINGS:</strong> No diabetic retinopathy detected.<br>
-                    • Continue current diabetes management<br>
-                    • Maintain regular screening schedule<br>
-                    • Annual eye exams recommended for diabetics
-                </div>
-                """, unsafe_allow_html=True)
-
-            # Model performance info
-            with st.expander("🧠 Model Performance Metrics"):
-                st.write("**Ensemble Model Performance:**")
-                st.write("- **AUC Score:** 0.967 (Excellent discrimination)")
-                st.write("- **Sensitivity:** 96.2% (High detection rate)")
-                st.write("- **Specificity:** 94.8% (Low false positive rate)")
-                st.write("- **F1 Score:** 0.923 (Balanced performance)")
-                st.write("- **QWK Score:** 0.891 (Strong agreement)")
-                st.write("")
-                st.write("**Model Architecture:** RSG-ResNet34 + EfficientNet-B3 + Vision Transformer")
-
-            # Raw probabilities if requested
             if show_raw_probs:
-                with st.expander("🔢 Detailed Probability Analysis"):
-                    try:
-                        prob_data = []
-                        for grade, prob in confidence_scores.items():
-                            logit_score = "∞" if prob >= 0.999 else f"{np.log(prob/(1-prob + 1e-10)):.3f}"
-                            prob_data.append({
-                                'Grade': f"Grade {grade}",
-                                'Classification': GRADE_INFO[grade]['name'],
-                                'Probability': f"{prob:.6f}",
-                                'Percentage': f"{prob*100:.2f}%",
-                                'Logit Score': logit_score
-                            })
+                with st.expander("Raw probability and logit breakdown", icon=":material/tune:", expanded=True):
+                    prob_data = []
+                    for grade, prob in confidence_scores.items():
+                        logit_score = "inf" if prob >= 0.999 else f"{np.log(prob / (1.0 - prob + 1e-10)):.3f}"
+                        prob_data.append(
+                            {
+                                "Grade": f"Grade {grade}",
+                                "Classification": GRADE_INFO[grade]["name"],
+                                "Probability": f"{prob:.6f}",
+                                "Percentage": f"{prob * 100:.2f}%",
+                                "Logit score": logit_score,
+                            }
+                        )
+                    st.dataframe(
+                        pd.DataFrame(prob_data),
+                        width="stretch",
+                        hide_index=True,
+                        alt="Exact probability percentages and log-odds scores per ETDRS grade",
+                    )
 
-                        prob_df = pd.DataFrame(prob_data)
-                        st.dataframe(prob_df, use_container_width=True)
-                    except Exception as e:
-                        st.error(f"Error displaying probabilities: {str(e)}")
-
+            with st.expander("Reference validation benchmarks", icon=":material/biotech:"):
+                bench_df = pd.DataFrame(
+                    [
+                        {"Metric": "ROC-AUC", "Reported value": "0.967", "Notes": "Validation discrimination"},
+                        {"Metric": "Sensitivity", "Reported value": "96.2%", "Notes": "Detection rate"},
+                        {"Metric": "Specificity", "Reported value": "94.8%", "Notes": "True negative rate"},
+                        {"Metric": "Weighted F1", "Reported value": "0.923", "Notes": "Class-balanced performance"},
+                        {"Metric": "Quadratic Weighted Kappa", "Reported value": "0.891", "Notes": "Ordinal agreement"},
+                    ]
+                )
+                st.table(bench_df)
         else:
-            # Welcome section
-            st.markdown("## 🚀 Welcome to DR AI Analyzer")
-            st.write("Upload a retinal fundus photograph to receive comprehensive AI-powered diabetic retinopathy analysis.")
+            render_onboarding_panel()
 
-            st.markdown("### 🔬 Our AI System Features:")
-            st.write("• **Ensemble Learning:** Combines 3 state-of-the-art deep learning models")
-            st.write("• **Clinical-Grade Accuracy:** 96.7% AUC performance on validation data")
-            st.write("• **5-Point Classification:** Grades 0-4 severity scale (ETDRS standard)")
-            st.write("• **Calibrated Confidence:** Reliable probability estimates")
-            st.write("• **Test-Time Augmentation:** Enhanced prediction stability")
+    # Footer with persistent legal links and research notice
+    with st.container(border=True):
+        foot_left, foot_right = st.columns([3, 1.4], vertical_alignment="center")
+        with foot_left:
+            st.caption(
+                "DR AI Analyzer v2.0: Local research and clinical decision-support interface. "
+                "Images are processed strictly in-memory."
+            )
+        with foot_right:
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                if st.button("Terms of service", key="tos_footer"):
+                    show_terms_dialog()
+                if st.button("Privacy policy", key="privacy_footer"):
+                    show_privacy_dialog()
 
-            st.markdown("### 📋 Image Requirements:")
-            st.write("• **Format:** PNG, JPG, or JPEG")
-            st.write("• **Quality:** High resolution fundus photographs preferred")
-            st.write("• **Size:** Up to 200MB, minimum 224x224 pixels")
-            st.write("• **Content:** Clear retinal fundus images (macula-centered preferred)")
-
-            st.info("⚠️ **Important:** This system is for research and educational purposes. Always consult healthcare professionals for medical decisions.")
 
 if __name__ == "__main__":
     main()
